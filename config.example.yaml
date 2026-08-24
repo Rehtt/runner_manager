@@ -1,0 +1,50 @@
+listen: ":8080"
+api_key: ""
+
+defaults:
+  image: "img-xxx"
+  region: "ap-guangzhou"
+  charge_type: spot   # postpaid | spot
+
+label_overrides:
+  windows-latest:
+    image: "img-win"
+    region: "ap-shanghai"
+    charge_type: postpaid
+
+runner:
+  mode: prebaked      # prebaked | cloud_init
+  download_url: ""    # cloud_init 时用；空则内置 linux-amd64 默认地址
+
+gitea:
+  url: "https://gitea.example.com"
+  token: ""
+  webhook_secret: ""
+  scope: instance     # instance | org | repo
+  org: ""
+  owner: ""
+  repo: ""
+  labels:
+    - "ubuntu-latest:docker://gitea/runner-images:ubuntu-latest"
+
+tencent:
+  secret_id: ""
+  secret_key: ""
+  default_charge_type: spot
+  instance_type: "S5.MEDIUM4"
+  spot_price_buffer: 1.05
+  spot_max_price: ""
+  system_disk_size_gb: 50
+  bandwidth_mbps: 10
+  key_ids: []
+  regions:
+    ap-guangzhou:
+      zone: "ap-guangzhou-7"
+      vpc_id: "vpc-xxx"
+      subnet_id: "subnet-xxx"
+      security_group_ids: ["sg-xxx"]
+
+lifecycle:
+  poll_interval: 20s
+  register_timeout: 3m
+  max_lifetime: 3h

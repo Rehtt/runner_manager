@@ -1,0 +1,11 @@
+---
+description: 编辑本仓库前必须先阅读 PROJECT.md
+alwaysApply: true
+---
+
+# 先读项目情况
+
+- 任何编辑、重构或加功能之前，先完整阅读仓库根目录 [`PROJECT.md`](PROJECT.md)。
+- 与 `PROJECT.md` 冲突时以文档为准。用户改了目标或边界，先更新 `PROJECT.md` 再改代码。
+- 行为、接口、配置或决策有变化时，同一轮把 `PROJECT.md` 改到与代码一致。
+- 细节只写在 `PROJECT.md`，不要把项目说明复制进其它规则。

@@ -1,0 +1,8 @@
+github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.162 h1:VdqxrqG9ACyg5PsiWrQ1u3N83HHHpRsbGCWYiK2Qhw8=
+github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.162/go.mod h1:r5r4xbfxSaeR04b166HGsBa/R4U3SueirEUpXGuw+Q0=
+github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.162 h1:s7omkIzgK9c2H62ogOaL6+f7nTOPUeFTkTJfgwUgzys=
+github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.162/go.mod h1:JKMj9u5frULkIN0KMcQIR8MHP8Er+TqRQ+UNtyR5SQA=
+gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405 h1:yhCVgyC4o1eVCa2tZl7eS0r+SDo693bJlVdllGtEeKM=
+gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
+gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
+gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=

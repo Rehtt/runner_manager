@@ -1,0 +1,8 @@
+/runner_manager
+/server
+/dist
+config.yaml
+*.exe
+.idea/
+.vscode/
+.DS_Store

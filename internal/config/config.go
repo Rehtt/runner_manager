@@ -1,0 +1,264 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	ChargePostpaid = "postpaid"
+	ChargeSpot     = "spot"
+	ModePrebaked   = "prebaked"
+	ModeCloudInit  = "cloud_init"
+	ScopeInstance  = "instance"
+	ScopeOrg       = "org"
+	ScopeRepo      = "repo"
+)
+
+type Config struct {
+	Listen         string                   `yaml:"listen"`
+	APIKey         string                   `yaml:"api_key"`
+	Defaults       Defaults                 `yaml:"defaults"`
+	LabelOverrides map[string]LabelOverride `yaml:"label_overrides"`
+	Runner         Runner                   `yaml:"runner"`
+	Gitea          Gitea                    `yaml:"gitea"`
+	Tencent        Tencent                  `yaml:"tencent"`
+	Lifecycle      Lifecycle                `yaml:"lifecycle"`
+}
+
+type Defaults struct {
+	Image      string `yaml:"image"`
+	Region     string `yaml:"region"`
+	ChargeType string `yaml:"charge_type"`
+}
+
+type LabelOverride struct {
+	Image      string `yaml:"image"`
+	Region     string `yaml:"region"`
+	ChargeType string `yaml:"charge_type"`
+}
+
+type Runner struct {
+	Mode        string `yaml:"mode"`
+	DownloadURL string `yaml:"download_url"`
+}
+
+type Gitea struct {
+	URL           string   `yaml:"url"`
+	Token         string   `yaml:"token"`
+	WebhookSecret string   `yaml:"webhook_secret"`
+	Scope         string   `yaml:"scope"`
+	Org           string   `yaml:"org"`
+	Owner         string   `yaml:"owner"`
+	Repo          string   `yaml:"repo"`
+	Labels        []string `yaml:"labels"`
+}
+
+type Tencent struct {
+	SecretID          string               `yaml:"secret_id"`
+	SecretKey         string               `yaml:"secret_key"`
+	DefaultChargeType string               `yaml:"default_charge_type"`
+	InstanceType      string               `yaml:"instance_type"`
+	SpotPriceBuffer   float64              `yaml:"spot_price_buffer"`
+	SpotMaxPrice      string               `yaml:"spot_max_price"`
+	SystemDiskSizeGB  int64                `yaml:"system_disk_size_gb"`
+	BandwidthMbps     int64                `yaml:"bandwidth_mbps"`
+	KeyIDs            []string             `yaml:"key_ids"`
+	Regions           map[string]RegionNet `yaml:"regions"`
+}
+
+type RegionNet struct {
+	Zone             string   `yaml:"zone"`
+	VpcID            string   `yaml:"vpc_id"`
+	SubnetID         string   `yaml:"subnet_id"`
+	SecurityGroupIDs []string `yaml:"security_group_ids"`
+}
+
+type Lifecycle struct {
+	PollInterval    Duration `yaml:"poll_interval"`
+	RegisterTimeout Duration `yaml:"register_timeout"`
+	MaxLifetime     Duration `yaml:"max_lifetime"`
+}
+
+type Duration time.Duration
+
+func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind != yaml.ScalarNode {
+		return fmt.Errorf("duration must be a string")
+	}
+	parsed, err := time.ParseDuration(value.Value)
+	if err != nil {
+		return fmt.Errorf("invalid duration %q: %w", value.Value, err)
+	}
+	*d = Duration(parsed)
+	return nil
+}
+
+func (d Duration) Duration() time.Duration {
+	return time.Duration(d)
+}
+
+func Load(path string) (*Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	var cfg Config
+	if err := yaml.Unmarshal(raw, &cfg); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	cfg.applyEnv()
+	cfg.applyDefaults()
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+func (c *Config) applyEnv() {
+	if v := os.Getenv("API_KEY"); v != "" {
+		c.APIKey = v
+	}
+	if v := os.Getenv("TENCENTCLOUD_SECRET_ID"); v != "" {
+		c.Tencent.SecretID = v
+	}
+	if v := os.Getenv("TENCENTCLOUD_SECRET_KEY"); v != "" {
+		c.Tencent.SecretKey = v
+	}
+	if v := os.Getenv("GITEA_TOKEN"); v != "" {
+		c.Gitea.Token = v
+	}
+	if v := os.Getenv("GITEA_WEBHOOK_SECRET"); v != "" {
+		c.Gitea.WebhookSecret = v
+	}
+}
+
+func (c *Config) applyDefaults() {
+	if c.Listen == "" {
+		c.Listen = ":8080"
+	}
+	if c.Runner.Mode == "" {
+		c.Runner.Mode = ModePrebaked
+	}
+	if c.Gitea.Scope == "" {
+		c.Gitea.Scope = ScopeInstance
+	}
+	if c.Tencent.SpotPriceBuffer <= 0 {
+		c.Tencent.SpotPriceBuffer = 1.05
+	}
+	if c.Tencent.SystemDiskSizeGB <= 0 {
+		c.Tencent.SystemDiskSizeGB = 50
+	}
+	if c.Tencent.BandwidthMbps <= 0 {
+		c.Tencent.BandwidthMbps = 10
+	}
+	if c.Lifecycle.PollInterval.Duration() <= 0 {
+		c.Lifecycle.PollInterval = Duration(20 * time.Second)
+	}
+	if c.Lifecycle.RegisterTimeout.Duration() <= 0 {
+		c.Lifecycle.RegisterTimeout = Duration(3 * time.Minute)
+	}
+	if c.Lifecycle.MaxLifetime.Duration() <= 0 {
+		c.Lifecycle.MaxLifetime = Duration(3 * time.Hour)
+	}
+	c.Gitea.URL = strings.TrimRight(c.Gitea.URL, "/")
+	if c.LabelOverrides == nil {
+		c.LabelOverrides = map[string]LabelOverride{}
+	}
+}
+
+func (c *Config) validate() error {
+	if strings.TrimSpace(c.APIKey) == "" {
+		return fmt.Errorf("api_key is required")
+	}
+	if strings.TrimSpace(c.Gitea.URL) == "" {
+		return fmt.Errorf("gitea.url is required")
+	}
+	if strings.TrimSpace(c.Gitea.Token) == "" {
+		return fmt.Errorf("gitea.token is required")
+	}
+	if strings.TrimSpace(c.Gitea.WebhookSecret) == "" {
+		return fmt.Errorf("gitea.webhook_secret is required")
+	}
+	switch c.Gitea.Scope {
+	case ScopeInstance:
+	case ScopeOrg:
+		if c.Gitea.Org == "" {
+			return fmt.Errorf("gitea.org is required when scope is org")
+		}
+	case ScopeRepo:
+		if c.Gitea.Owner == "" || c.Gitea.Repo == "" {
+			return fmt.Errorf("gitea.owner and gitea.repo are required when scope is repo")
+		}
+	default:
+		return fmt.Errorf("gitea.scope must be instance, org, or repo")
+	}
+	switch c.Runner.Mode {
+	case ModePrebaked, ModeCloudInit:
+	default:
+		return fmt.Errorf("runner.mode must be prebaked or cloud_init")
+	}
+	if err := validateCharge(c.Defaults.ChargeType, "defaults.charge_type"); err != nil {
+		return err
+	}
+	if err := validateCharge(c.Tencent.DefaultChargeType, "tencent.default_charge_type"); err != nil {
+		return err
+	}
+	for name, ov := range c.LabelOverrides {
+		if err := validateCharge(ov.ChargeType, "label_overrides."+name+".charge_type"); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(c.Tencent.SecretID) == "" || strings.TrimSpace(c.Tencent.SecretKey) == "" {
+		return fmt.Errorf("tencent secret_id and secret_key are required")
+	}
+	if strings.TrimSpace(c.Tencent.InstanceType) == "" {
+		return fmt.Errorf("tencent.instance_type is required")
+	}
+	if len(c.Tencent.Regions) == 0 {
+		return fmt.Errorf("tencent.regions must contain at least one region")
+	}
+	for region, net := range c.Tencent.Regions {
+		if net.Zone == "" || net.VpcID == "" || net.SubnetID == "" || len(net.SecurityGroupIDs) == 0 {
+			return fmt.Errorf("tencent.regions.%s needs zone, vpc_id, subnet_id, security_group_ids", region)
+		}
+	}
+	if c.Defaults.Region != "" {
+		if _, ok := c.Tencent.Regions[c.Defaults.Region]; !ok {
+			return fmt.Errorf("defaults.region %q is not in tencent.regions", c.Defaults.Region)
+		}
+	}
+	return nil
+}
+
+func validateCharge(v, field string) error {
+	if v == "" {
+		return nil
+	}
+	if v != ChargePostpaid && v != ChargeSpot {
+		return fmt.Errorf("%s must be postpaid or spot", field)
+	}
+	return nil
+}
+
+func (c *Config) ResolveChargeType(explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	if c.Defaults.ChargeType != "" {
+		return c.Defaults.ChargeType
+	}
+	if c.Tencent.DefaultChargeType != "" {
+		return c.Tencent.DefaultChargeType
+	}
+	return ChargePostpaid
+}
+
+func (c *Config) RegionNet(region string) (RegionNet, bool) {
+	net, ok := c.Tencent.Regions[region]
+	return net, ok
+}
