@@ -2,6 +2,7 @@
 /server
 /dist
 config.yaml
+.env
 *.exe
 .idea/
 .vscode/

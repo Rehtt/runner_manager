@@ -122,4 +122,9 @@ Go module：`github.com/rehtt/runner_manager`。
 - UserData 双模式（`prebaked` / `cloud_init`）
 - 生命周期轮询：register 超时、runner 消失、max_lifetime
 
-启动：`go build -o runner_manager ./cmd/server`，然后 `./runner_manager -config config.yaml`（可从 `config.example.yaml` 复制）。
+启动：
+
+- 本地：`go build -o runner_manager ./cmd/server`，然后 `./runner_manager -config config.yaml`（从 `config.example.yaml` 复制）。
+- Docker：复制 `config.example.yaml` → `config.yaml`，复制 `.env.example` → `.env` 并填密钥，然后 `docker compose up -d --build`。镜像不打包 `config.yaml`；密钥由环境变量覆盖（`API_KEY`、`TENCENTCLOUD_SECRET_ID`、`TENCENTCLOUD_SECRET_KEY`、`GITEA_TOKEN`、`GITEA_WEBHOOK_SECRET`）。
+
+相关文件：`Dockerfile`、`docker-compose.yml`、`.env.example`、`.dockerignore`。`.env` 与 `config.yaml` 均不入库。

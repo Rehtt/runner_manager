@@ -1,0 +1,11 @@
+.git
+.cursor
+config.yaml
+.env
+runner_manager
+server
+dist
+*.exe
+.idea
+.vscode
+.DS_Store
