@@ -110,6 +110,12 @@ Go module：`github.com/rehtt/runner_manager`。
 - 自动销毁由管理端轮询 Gitea，不依赖虚机回连。
 - webhook 不随 job 仓库改 registration scope。
 - 预装镜像内容由运营保证；缺 Docker/runner 会停在 pending 直到超时销毁。
+- 发版：推送 `v*` tag（如 `v0.1.0`）触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)。其它 tag 不发版。
+
+## 发版产物
+
+- GitHub Releases 附件：`runner_manager_linux_amd64`、`runner_manager_linux_arm64`、`runner_manager_darwin_amd64`、`runner_manager_darwin_arm64`
+- GitHub Packages（ghcr.io）多架构镜像（linux/amd64 + linux/arm64）：`ghcr.io/<owner>/runner_manager:<tag>`，同时打无 `v` 前缀版本号和 `latest`。仓库私有时包默认私有，拉取需 `docker login ghcr.io`。
 
 ## 当前进度
 
@@ -127,4 +133,4 @@ Go module：`github.com/rehtt/runner_manager`。
 - 本地：`go build -o runner_manager ./cmd/server`，然后 `./runner_manager -config config.yaml`（从 `config.example.yaml` 复制）。
 - Docker：复制 `config.example.yaml` → `config.yaml`，复制 `.env.example` → `.env` 并填密钥，然后 `docker compose up -d --build`。镜像不打包 `config.yaml`；密钥由环境变量覆盖（`API_KEY`、`TENCENTCLOUD_SECRET_ID`、`TENCENTCLOUD_SECRET_KEY`、`GITEA_TOKEN`、`GITEA_WEBHOOK_SECRET`）。
 
-相关文件：`Dockerfile`、`docker-compose.yml`、`.env.example`、`.dockerignore`。`.env` 与 `config.yaml` 均不入库。
+相关文件：`Dockerfile`、`docker-compose.yml`、`.env.example`、`.dockerignore`、`.github/workflows/release.yml`。`.env` 与 `config.yaml` 均不入库。
