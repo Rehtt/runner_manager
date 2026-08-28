@@ -23,7 +23,7 @@ HTTP 服务：校验调用方 key，在指定云上开启或销毁按量 / 竞�
 - 包年包月、一次创建多台
 - 制作预装镜像（镜像由运营在腾讯云侧准备）
 - 随单个 job 的仓库切换 Gitea registration scope（scope 只走配置）
-- 测试与面向用户的说明文档
+- 测试；除 README / LICENSE 外不另写手册
 
 ## 核心概念
 
@@ -111,6 +111,7 @@ Go module：`github.com/rehtt/runner_manager`。
 - webhook 不随 job 仓库改 registration scope。
 - 预装镜像内容由运营保证；缺 Docker/runner 会停在 pending 直到超时销毁。
 - 发版：推送 `v*` tag（如 `v0.1.0`）触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)。其它 tag 不发版。
+- 对外文档是中文 [`README.md`](README.md)；许可 MIT（[`LICENSE`](LICENSE)）。对内情况只写本文。
 
 ## 发版产物
 
@@ -122,6 +123,7 @@ Go module：`github.com/rehtt/runner_manager`。
 初始化已落地：
 
 - `PROJECT.md` 与 `.cursor/rules/read-project.mdc`
+- 对外 [`README.md`](README.md)、[`LICENSE`](LICENSE)（MIT）
 - `cmd/server` HTTP 服务：`/healthz`、`POST/DELETE /v1/instances`、`POST /v1/webhooks/gitea`
 - 腾讯云 CVM 创建 / 销毁 / Tag 补扫 / 竞价询价
 - Gitea registration token、按 name 查 runner、webhook 验签与 queued 匹配
@@ -133,4 +135,4 @@ Go module：`github.com/rehtt/runner_manager`。
 - 本地：`go build -o runner_manager ./cmd/server`，然后 `./runner_manager -config config.yaml`（从 `config.example.yaml` 复制）。
 - Docker：复制 `config.example.yaml` → `config.yaml`，复制 `.env.example` → `.env` 并填密钥，然后 `docker compose up -d --build`。镜像不打包 `config.yaml`；密钥由环境变量覆盖（`API_KEY`、`TENCENTCLOUD_SECRET_ID`、`TENCENTCLOUD_SECRET_KEY`、`GITEA_TOKEN`、`GITEA_WEBHOOK_SECRET`）。
 
-相关文件：`Dockerfile`、`docker-compose.yml`、`.env.example`、`.dockerignore`、`.github/workflows/release.yml`。`.env` 与 `config.yaml` 均不入库。
+相关文件：`README.md`、`LICENSE`、`Dockerfile`、`docker-compose.yml`、`.env.example`、`.dockerignore`、`.github/workflows/release.yml`。`.env` 与 `config.yaml` 均不入库。
