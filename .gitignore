@@ -3,6 +3,10 @@
 /dist
 config.yaml
 .env
+/data/
+*.db
+*.db-wal
+*.db-shm
 *.exe
 .idea/
 .vscode/

@@ -2,6 +2,10 @@
 .cursor
 config.yaml
 .env
+data
+*.db
+*.db-wal
+*.db-shm
 runner_manager
 server
 dist
