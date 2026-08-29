@@ -124,6 +124,7 @@ func (p *Provider) Create(ctx context.Context, req provider.CreateRequest) (*pro
 	id := *resp.Response.InstanceIdSet[0]
 	return &provider.Instance{
 		ID:         id,
+		Provider:   config.ProviderTencent,
 		Region:     req.Region,
 		ChargeType: req.ChargeType,
 		CreatedAt:  time.Now(),
@@ -199,6 +200,7 @@ func (p *Provider) ListManaged(ctx context.Context, region string) ([]provider.I
 			}
 			item := provider.Instance{
 				ID:         *inst.InstanceId,
+				Provider:   config.ProviderTencent,
 				Region:     region,
 				CreatedAt:  parseCreated(inst.CreatedTime),
 				ChargeType: provider.ChargePostpaid,

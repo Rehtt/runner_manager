@@ -52,6 +52,7 @@ func (s *Server) withAPIKey(next http.HandlerFunc) http.HandlerFunc {
 }
 
 type createBody struct {
+	Provider   string `json:"provider"`
 	Image      string `json:"image"`
 	Region     string `json:"region"`
 	ChargeType string `json:"charge_type"`
@@ -64,6 +65,7 @@ func (s *Server) createInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.mgr.Create(r.Context(), manager.CreateInput{
+		Provider:   body.Provider,
 		Image:      body.Image,
 		Region:     body.Region,
 		ChargeType: body.ChargeType,
@@ -78,7 +80,8 @@ func (s *Server) createInstance(w http.ResponseWriter, r *http.Request) {
 func (s *Server) destroyInstance(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	region := r.URL.Query().Get("region")
-	if err := s.mgr.Destroy(r.Context(), id, region); err != nil {
+	providerName := r.URL.Query().Get("provider")
+	if err := s.mgr.Destroy(r.Context(), id, region, providerName); err != nil {
 		s.writeMgrError(w, err)
 		return
 	}
@@ -124,6 +127,7 @@ func (s *Server) giteaWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := manager.CreateInput{
+		Provider:   s.cfg.Defaults.Provider,
 		Image:      s.cfg.Defaults.Image,
 		Region:     s.cfg.Defaults.Region,
 		ChargeType: s.cfg.ResolveChargeType(""),
@@ -143,6 +147,9 @@ func (s *Server) giteaWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		if ov.ChargeType != "" {
 			in.ChargeType = ov.ChargeType
+		}
+		if ov.Provider != "" {
+			in.Provider = ov.Provider
 		}
 	}
 

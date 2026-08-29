@@ -14,6 +14,7 @@ const (
 
 type Tracked struct {
 	ID         string
+	Provider   string
 	Region     string
 	ChargeType string
 	JobID      int64
@@ -39,6 +40,7 @@ func (t *Tracker) Add(inst provider.Instance, jobID int64) *Tracked {
 	defer t.mu.Unlock()
 	tr := &Tracked{
 		ID:         inst.ID,
+		Provider:   inst.Provider,
 		Region:     inst.Region,
 		ChargeType: string(inst.ChargeType),
 		JobID:      jobID,
@@ -66,6 +68,7 @@ func (t *Tracker) Adopt(inst provider.Instance) {
 	}
 	t.items[inst.ID] = &Tracked{
 		ID:         inst.ID,
+		Provider:   inst.Provider,
 		Region:     inst.Region,
 		ChargeType: string(inst.ChargeType),
 		CreatedAt:  created,

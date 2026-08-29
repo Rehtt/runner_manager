@@ -15,6 +15,8 @@ import (
 	"github.com/rehtt/runner_manager/internal/gitea"
 	"github.com/rehtt/runner_manager/internal/lifecycle"
 	"github.com/rehtt/runner_manager/internal/manager"
+	"github.com/rehtt/runner_manager/internal/provider"
+	"github.com/rehtt/runner_manager/internal/provider/runpod"
 	"github.com/rehtt/runner_manager/internal/provider/tencent"
 )
 
@@ -31,11 +33,18 @@ func main() {
 		os.Exit(1)
 	}
 
-	prov := tencent.New(cfg.Tencent)
+	providers := map[string]provider.Provider{}
+	if cfg.TencentEnabled() {
+		providers[config.ProviderTencent] = tencent.New(cfg.Tencent)
+	}
+	if cfg.RunpodEnabled() {
+		providers[config.ProviderRunpod] = runpod.New(cfg.Runpod)
+	}
+
 	giteaClient := gitea.New(cfg.Gitea)
 	tracker := lifecycle.NewTracker()
-	mgr := manager.New(cfg, prov, giteaClient, tracker)
-	reaper := lifecycle.NewReaper(cfg, tracker, prov, giteaClient, log)
+	mgr := manager.New(cfg, providers, giteaClient, tracker)
+	reaper := lifecycle.NewReaper(cfg, tracker, providers, giteaClient, log)
 	srvAPI := api.New(cfg, mgr, log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

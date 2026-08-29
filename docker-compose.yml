@@ -11,6 +11,7 @@ services:
       TENCENTCLOUD_SECRET_KEY: ${TENCENTCLOUD_SECRET_KEY}
       GITEA_TOKEN: ${GITEA_TOKEN}
       GITEA_WEBHOOK_SECRET: ${GITEA_WEBHOOK_SECRET}
+      RUNPOD_API_KEY: ${RUNPOD_API_KEY}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]

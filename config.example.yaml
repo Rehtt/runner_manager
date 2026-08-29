@@ -2,12 +2,14 @@ listen: ":8080"
 api_key: ""
 
 defaults:
+  provider: tencent   # tencent | runpod
   image: "img-xxx"
   region: "ap-guangzhou"
   charge_type: spot   # postpaid | spot
 
 label_overrides:
   windows-latest:
+    provider: tencent
     image: "img-win"
     region: "ap-shanghai"
     charge_type: postpaid
@@ -43,6 +45,21 @@ tencent:
       vpc_id: "vpc-xxx"
       subnet_id: "subnet-xxx"
       security_group_ids: ["sg-xxx"]
+
+runpod:
+  api_key: ""
+  cloud: SECURE       # SECURE | COMMUNITY
+  compute: gpu        # gpu | cpu
+  gpu:
+    id: "NVIDIA GeForce RTX 4090"
+    count: 1
+  cpu:
+    id: "cpu5c"
+    vcpu_count: 4
+  disk_gb: 50
+  datacenters:
+    - US-TX-3
+  spot_bid_per_gpu: 0.4   # v2 无 interruptible，spot 走 GraphQL，必填出价
 
 lifecycle:
   poll_interval: 20s

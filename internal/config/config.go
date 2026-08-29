@@ -10,13 +10,19 @@ import (
 )
 
 const (
-	ChargePostpaid = "postpaid"
-	ChargeSpot     = "spot"
-	ModePrebaked   = "prebaked"
-	ModeCloudInit  = "cloud_init"
-	ScopeInstance  = "instance"
-	ScopeOrg       = "org"
-	ScopeRepo      = "repo"
+	ChargePostpaid  = "postpaid"
+	ChargeSpot      = "spot"
+	ModePrebaked    = "prebaked"
+	ModeCloudInit   = "cloud_init"
+	ScopeInstance   = "instance"
+	ScopeOrg        = "org"
+	ScopeRepo       = "repo"
+	ProviderTencent = "tencent"
+	ProviderRunpod  = "runpod"
+	ComputeGPU      = "gpu"
+	ComputeCPU      = "cpu"
+	CloudSecure     = "SECURE"
+	CloudCommunity  = "COMMUNITY"
 )
 
 type Config struct {
@@ -27,16 +33,19 @@ type Config struct {
 	Runner         Runner                   `yaml:"runner"`
 	Gitea          Gitea                    `yaml:"gitea"`
 	Tencent        Tencent                  `yaml:"tencent"`
+	Runpod         Runpod                   `yaml:"runpod"`
 	Lifecycle      Lifecycle                `yaml:"lifecycle"`
 }
 
 type Defaults struct {
+	Provider   string `yaml:"provider"`
 	Image      string `yaml:"image"`
 	Region     string `yaml:"region"`
 	ChargeType string `yaml:"charge_type"`
 }
 
 type LabelOverride struct {
+	Provider   string `yaml:"provider"`
 	Image      string `yaml:"image"`
 	Region     string `yaml:"region"`
 	ChargeType string `yaml:"charge_type"`
@@ -76,6 +85,27 @@ type RegionNet struct {
 	VpcID            string   `yaml:"vpc_id"`
 	SubnetID         string   `yaml:"subnet_id"`
 	SecurityGroupIDs []string `yaml:"security_group_ids"`
+}
+
+type Runpod struct {
+	APIKey        string    `yaml:"api_key"`
+	Cloud         string    `yaml:"cloud"`
+	Compute       string    `yaml:"compute"`
+	GPU           RunpodGPU `yaml:"gpu"`
+	CPU           RunpodCPU `yaml:"cpu"`
+	DiskGB        int       `yaml:"disk_gb"`
+	Datacenters   []string  `yaml:"datacenters"`
+	SpotBidPerGPU float64   `yaml:"spot_bid_per_gpu"`
+}
+
+type RunpodGPU struct {
+	ID    string `yaml:"id"`
+	Count int    `yaml:"count"`
+}
+
+type RunpodCPU struct {
+	ID        string `yaml:"id"`
+	VCPUCount int    `yaml:"vcpu_count"`
 }
 
 type Lifecycle struct {
@@ -135,6 +165,9 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("GITEA_WEBHOOK_SECRET"); v != "" {
 		c.Gitea.WebhookSecret = v
 	}
+	if v := os.Getenv("RUNPOD_API_KEY"); v != "" {
+		c.Runpod.APIKey = v
+	}
 }
 
 func (c *Config) applyDefaults() {
@@ -156,6 +189,15 @@ func (c *Config) applyDefaults() {
 	if c.Tencent.BandwidthMbps <= 0 {
 		c.Tencent.BandwidthMbps = 10
 	}
+	if c.Runpod.Cloud == "" {
+		c.Runpod.Cloud = CloudSecure
+	}
+	if c.Runpod.DiskGB <= 0 {
+		c.Runpod.DiskGB = 50
+	}
+	if c.Runpod.GPU.Count <= 0 {
+		c.Runpod.GPU.Count = 1
+	}
 	if c.Lifecycle.PollInterval.Duration() <= 0 {
 		c.Lifecycle.PollInterval = Duration(20 * time.Second)
 	}
@@ -169,6 +211,16 @@ func (c *Config) applyDefaults() {
 	if c.LabelOverrides == nil {
 		c.LabelOverrides = map[string]LabelOverride{}
 	}
+}
+
+func (c *Config) TencentEnabled() bool {
+	return strings.TrimSpace(c.Tencent.SecretID) != "" &&
+		strings.TrimSpace(c.Tencent.SecretKey) != "" &&
+		len(c.Tencent.Regions) > 0
+}
+
+func (c *Config) RunpodEnabled() bool {
+	return strings.TrimSpace(c.Runpod.APIKey) != ""
 }
 
 func (c *Config) validate() error {
@@ -212,25 +264,81 @@ func (c *Config) validate() error {
 		if err := validateCharge(ov.ChargeType, "label_overrides."+name+".charge_type"); err != nil {
 			return err
 		}
+		if err := validateProviderName(ov.Provider, "label_overrides."+name+".provider"); err != nil {
+			return err
+		}
 	}
-	if strings.TrimSpace(c.Tencent.SecretID) == "" || strings.TrimSpace(c.Tencent.SecretKey) == "" {
-		return fmt.Errorf("tencent secret_id and secret_key are required")
+	if err := validateProviderName(c.Defaults.Provider, "defaults.provider"); err != nil {
+		return err
 	}
+
+	tencentOn := c.TencentEnabled()
+	runpodOn := c.RunpodEnabled()
+	if !tencentOn && !runpodOn {
+		return fmt.Errorf("at least one cloud provider must be configured (tencent or runpod)")
+	}
+	if tencentOn {
+		if err := c.validateTencent(); err != nil {
+			return err
+		}
+	}
+	if runpodOn {
+		if err := c.validateRunpod(); err != nil {
+			return err
+		}
+	}
+	if c.Defaults.Provider == ProviderTencent && !tencentOn {
+		return fmt.Errorf("defaults.provider is tencent but tencent is not configured")
+	}
+	if c.Defaults.Provider == ProviderRunpod && !runpodOn {
+		return fmt.Errorf("defaults.provider is runpod but runpod is not configured")
+	}
+	if c.Defaults.Region != "" {
+		switch c.Defaults.Provider {
+		case ProviderTencent, "":
+			if tencentOn {
+				if _, ok := c.Tencent.Regions[c.Defaults.Region]; !ok {
+					return fmt.Errorf("defaults.region %q is not in tencent.regions", c.Defaults.Region)
+				}
+			}
+		case ProviderRunpod:
+			if !c.RunpodAllowsDatacenter(c.Defaults.Region) {
+				return fmt.Errorf("defaults.region %q is not in runpod.datacenters", c.Defaults.Region)
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Config) validateTencent() error {
 	if strings.TrimSpace(c.Tencent.InstanceType) == "" {
 		return fmt.Errorf("tencent.instance_type is required")
-	}
-	if len(c.Tencent.Regions) == 0 {
-		return fmt.Errorf("tencent.regions must contain at least one region")
 	}
 	for region, net := range c.Tencent.Regions {
 		if net.Zone == "" || net.VpcID == "" || net.SubnetID == "" || len(net.SecurityGroupIDs) == 0 {
 			return fmt.Errorf("tencent.regions.%s needs zone, vpc_id, subnet_id, security_group_ids", region)
 		}
 	}
-	if c.Defaults.Region != "" {
-		if _, ok := c.Tencent.Regions[c.Defaults.Region]; !ok {
-			return fmt.Errorf("defaults.region %q is not in tencent.regions", c.Defaults.Region)
+	return nil
+}
+
+func (c *Config) validateRunpod() error {
+	switch c.Runpod.Cloud {
+	case CloudSecure, CloudCommunity:
+	default:
+		return fmt.Errorf("runpod.cloud must be SECURE or COMMUNITY")
+	}
+	switch c.Runpod.Compute {
+	case ComputeGPU:
+		if strings.TrimSpace(c.Runpod.GPU.ID) == "" {
+			return fmt.Errorf("runpod.gpu.id is required when compute is gpu")
 		}
+	case ComputeCPU:
+		if strings.TrimSpace(c.Runpod.CPU.ID) == "" || c.Runpod.CPU.VCPUCount < 2 {
+			return fmt.Errorf("runpod.cpu.id and vcpu_count (>=2) are required when compute is cpu")
+		}
+	default:
+		return fmt.Errorf("runpod.compute must be gpu or cpu")
 	}
 	return nil
 }
@@ -243,6 +351,23 @@ func validateCharge(v, field string) error {
 		return fmt.Errorf("%s must be postpaid or spot", field)
 	}
 	return nil
+}
+
+func validateProviderName(v, field string) error {
+	if v == "" {
+		return nil
+	}
+	if v != ProviderTencent && v != ProviderRunpod {
+		return fmt.Errorf("%s must be tencent or runpod", field)
+	}
+	return nil
+}
+
+func (c *Config) ResolveProvider(explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	return c.Defaults.Provider
 }
 
 func (c *Config) ResolveChargeType(explicit string) string {
@@ -261,4 +386,19 @@ func (c *Config) ResolveChargeType(explicit string) string {
 func (c *Config) RegionNet(region string) (RegionNet, bool) {
 	net, ok := c.Tencent.Regions[region]
 	return net, ok
+}
+
+func (c *Config) RunpodAllowsDatacenter(id string) bool {
+	if id == "" {
+		return len(c.Runpod.Datacenters) == 0
+	}
+	if len(c.Runpod.Datacenters) == 0 {
+		return true
+	}
+	for _, dc := range c.Runpod.Datacenters {
+		if dc == id {
+			return true
+		}
+	}
+	return false
 }

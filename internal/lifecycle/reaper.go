@@ -11,31 +11,42 @@ import (
 )
 
 type Reaper struct {
-	cfg      *config.Config
-	tracker  *Tracker
-	provider provider.Provider
-	gitea    *gitea.Client
-	log      *slog.Logger
+	cfg       *config.Config
+	tracker   *Tracker
+	providers map[string]provider.Provider
+	gitea     *gitea.Client
+	log       *slog.Logger
 }
 
-func NewReaper(cfg *config.Config, tracker *Tracker, p provider.Provider, g *gitea.Client, log *slog.Logger) *Reaper {
+func NewReaper(cfg *config.Config, tracker *Tracker, providers map[string]provider.Provider, g *gitea.Client, log *slog.Logger) *Reaper {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Reaper{cfg: cfg, tracker: tracker, provider: p, gitea: g, log: log}
+	return &Reaper{cfg: cfg, tracker: tracker, providers: providers, gitea: g, log: log}
 }
 
 func (r *Reaper) Recover(ctx context.Context) {
-	for region := range r.cfg.Tencent.Regions {
-		list, err := r.provider.ListManaged(ctx, region)
-		if err != nil {
-			r.log.Error("list managed instances failed", "region", region, "err", err)
-			continue
+	for name, p := range r.providers {
+		switch name {
+		case config.ProviderTencent:
+			for region := range r.cfg.Tencent.Regions {
+				r.adoptList(ctx, p, region)
+			}
+		default:
+			r.adoptList(ctx, p, "")
 		}
-		for _, inst := range list {
-			r.tracker.Adopt(inst)
-			r.log.Info("adopted managed instance", "id", inst.ID, "region", region)
-		}
+	}
+}
+
+func (r *Reaper) adoptList(ctx context.Context, p provider.Provider, region string) {
+	list, err := p.ListManaged(ctx, region)
+	if err != nil {
+		r.log.Error("list managed instances failed", "region", region, "err", err)
+		return
+	}
+	for _, inst := range list {
+		r.tracker.Adopt(inst)
+		r.log.Info("adopted managed instance", "id", inst.ID, "provider", inst.Provider, "region", inst.Region)
 	}
 }
 
@@ -86,8 +97,13 @@ func (r *Reaper) tick(ctx context.Context) {
 }
 
 func (r *Reaper) destroy(ctx context.Context, item Tracked) {
-	if err := r.provider.Destroy(ctx, item.ID, item.Region); err != nil {
-		r.log.Error("destroy instance failed", "id", item.ID, "region", item.Region, "err", err)
+	p, ok := r.providers[item.Provider]
+	if !ok {
+		r.log.Error("destroy skipped: unknown provider", "id", item.ID, "provider", item.Provider)
+		return
+	}
+	if err := p.Destroy(ctx, item.ID, item.Region); err != nil {
+		r.log.Error("destroy instance failed", "id", item.ID, "provider", item.Provider, "region", item.Region, "err", err)
 		return
 	}
 	r.tracker.Remove(item.ID)

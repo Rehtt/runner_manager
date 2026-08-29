@@ -22,6 +22,7 @@ type CreateRequest struct {
 
 type Instance struct {
 	ID         string
+	Provider   string
 	Region     string
 	ChargeType ChargeType
 	CreatedAt  time.Time
