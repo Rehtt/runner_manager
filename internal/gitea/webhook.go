@@ -50,8 +50,9 @@ type WorkflowJobEvent struct {
 }
 
 type WorkflowJob struct {
-	ID     int64     `json:"id"`
-	Labels JobLabels `json:"labels"`
+	ID         int64     `json:"id"`
+	Labels     JobLabels `json:"labels"`
+	RunnerName string    `json:"runner_name"`
 }
 
 type JobLabels []string
@@ -101,6 +102,27 @@ func JobMatchesLabels(jobLabels, configured []string) bool {
 		}
 	}
 	return false
+}
+
+func LimitLabel(jobLabels, configured []string, overrides map[string]struct{}) string {
+	if hit := FirstOverrideLabel(jobLabels, overrides); hit != "" {
+		return hit
+	}
+	want := make(map[string]struct{}, len(configured)*2)
+	for _, c := range configured {
+		want[c] = struct{}{}
+		want[bare(c)] = struct{}{}
+	}
+	for _, j := range jobLabels {
+		if _, ok := want[j]; ok {
+			return bare(j)
+		}
+		b := bare(j)
+		if _, ok := want[b]; ok {
+			return b
+		}
+	}
+	return ""
 }
 
 func FirstOverrideLabel(jobLabels []string, overrides map[string]struct{}) string {
