@@ -23,18 +23,22 @@ import (
 const (
 	managedTagKey   = "ManagedBy"
 	managedTagValue = "runner-manager"
+	managerIDTagKey = "ManagerID"
+	jobIDTagKey     = "JobID"
 )
 
 type Provider struct {
-	cfg     config.Tencent
-	clients map[string]*cvm.Client
-	mu      sync.Mutex
+	cfg       config.Tencent
+	managerID string
+	clients   map[string]*cvm.Client
+	mu        sync.Mutex
 }
 
-func New(cfg config.Tencent) *Provider {
+func New(cfg config.Tencent, managerID string) *Provider {
 	return &Provider{
-		cfg:     cfg,
-		clients: map[string]*cvm.Client{},
+		cfg:       cfg,
+		managerID: managerID,
+		clients:   map[string]*cvm.Client{},
 	}
 }
 
@@ -87,10 +91,11 @@ func (p *Provider) Create(ctx context.Context, req provider.CreateRequest) (*pro
 	request.UserData = common.StringPtr(base64.StdEncoding.EncodeToString([]byte(req.UserData)))
 	request.TagSpecification = []*cvm.TagSpecification{{
 		ResourceType: common.StringPtr("instance"),
-		Tags: []*cvm.Tag{{
-			Key:   common.StringPtr(managedTagKey),
-			Value: common.StringPtr(managedTagValue),
-		}},
+		Tags: []*cvm.Tag{
+			{Key: common.StringPtr(managedTagKey), Value: common.StringPtr(managedTagValue)},
+			{Key: common.StringPtr(managerIDTagKey), Value: common.StringPtr(p.managerID)},
+			{Key: common.StringPtr(jobIDTagKey), Value: common.StringPtr(fmt.Sprintf("%d", req.JobID))},
+		},
 	}}
 
 	if err := p.applyLogin(request); err != nil {
@@ -171,10 +176,10 @@ func (p *Provider) ListManaged(ctx context.Context, region string) ([]provider.I
 		return nil, err
 	}
 	req := cvm.NewDescribeInstancesRequest()
-	req.Filters = []*cvm.Filter{{
-		Name:   common.StringPtr("tag:" + managedTagKey),
-		Values: common.StringPtrs([]string{managedTagValue}),
-	}}
+	req.Filters = []*cvm.Filter{
+		{Name: common.StringPtr("tag:" + managedTagKey), Values: common.StringPtrs([]string{managedTagValue})},
+		{Name: common.StringPtr("tag:" + managerIDTagKey), Values: common.StringPtrs([]string{p.managerID})},
+	}
 	req.Offset = common.Int64Ptr(0)
 	req.Limit = common.Int64Ptr(100)
 
@@ -207,6 +212,12 @@ func (p *Provider) ListManaged(ctx context.Context, region string) ([]provider.I
 			}
 			if inst.InstanceChargeType != nil && *inst.InstanceChargeType == "SPOTPAID" {
 				item.ChargeType = provider.ChargeSpot
+			}
+			if jobID, ok := tagValue(inst.Tags, jobIDTagKey); ok {
+				if n, err := strconv.ParseInt(jobID, 10, 64); err == nil && n != 0 {
+					item.JobID = n
+					item.HasJobID = true
+				}
 			}
 			out = append(out, item)
 		}
@@ -323,6 +334,15 @@ func isTerminalState(state string) bool {
 	default:
 		return false
 	}
+}
+
+func tagValue(tags []*cvm.Tag, key string) (string, bool) {
+	for _, t := range tags {
+		if t != nil && t.Key != nil && *t.Key == key && t.Value != nil {
+			return *t.Value, true
+		}
+	}
+	return "", false
 }
 
 func parseCreated(s *string) time.Time {

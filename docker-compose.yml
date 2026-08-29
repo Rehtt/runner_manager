@@ -5,6 +5,7 @@ services:
       - "8080:8080"
     volumes:
       - ./config.yaml:/config.yaml:ro
+      - ./data:/data
     environment:
       API_KEY: ${API_KEY}
       TENCENTCLOUD_SECRET_ID: ${TENCENTCLOUD_SECRET_ID}
@@ -13,6 +14,7 @@ services:
       GITEA_WEBHOOK_SECRET: ${GITEA_WEBHOOK_SECRET}
       RUNPOD_API_KEY: ${RUNPOD_API_KEY}
     restart: unless-stopped
+    stop_grace_period: 3m
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 30s

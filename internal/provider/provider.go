@@ -18,6 +18,8 @@ type CreateRequest struct {
 	ChargeType ChargeType
 	UserData   string
 	MaxPrice   string
+	ManagerID  string
+	JobID      int64
 }
 
 type Instance struct {
@@ -26,6 +28,8 @@ type Instance struct {
 	Region     string
 	ChargeType ChargeType
 	CreatedAt  time.Time
+	JobID      int64
+	HasJobID   bool
 }
 
 type Provider interface {

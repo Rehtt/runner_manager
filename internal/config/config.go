@@ -2,7 +2,9 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +30,9 @@ const (
 type Config struct {
 	Listen         string                   `yaml:"listen"`
 	APIKey         string                   `yaml:"api_key"`
+	Manager        Manager                  `yaml:"manager"`
+	Store          Store                    `yaml:"store"`
+	Limits         Limits                   `yaml:"limits"`
 	Defaults       Defaults                 `yaml:"defaults"`
 	LabelOverrides map[string]LabelOverride `yaml:"label_overrides"`
 	Runner         Runner                   `yaml:"runner"`
@@ -35,6 +40,22 @@ type Config struct {
 	Tencent        Tencent                  `yaml:"tencent"`
 	Runpod         Runpod                   `yaml:"runpod"`
 	Lifecycle      Lifecycle                `yaml:"lifecycle"`
+}
+
+type Manager struct {
+	ID           string   `yaml:"id"`
+	PublicURL    string   `yaml:"public_url"`
+	BootstrapTTL Duration `yaml:"bootstrap_ttl"`
+}
+
+type Store struct {
+	Path string `yaml:"path"`
+}
+
+type Limits struct {
+	MaxInstances int            `yaml:"max_instances"`
+	Providers    map[string]int `yaml:"providers"`
+	Labels       map[string]int `yaml:"labels"`
 }
 
 type Defaults struct {
@@ -109,9 +130,16 @@ type RunpodCPU struct {
 }
 
 type Lifecycle struct {
-	PollInterval    Duration `yaml:"poll_interval"`
-	RegisterTimeout Duration `yaml:"register_timeout"`
-	MaxLifetime     Duration `yaml:"max_lifetime"`
+	PollInterval         Duration `yaml:"poll_interval"`
+	RegisterTimeout      Duration `yaml:"register_timeout"`
+	MaxLifetime          Duration `yaml:"max_lifetime"`
+	JobGCAfter           Duration `yaml:"job_gc_after"`
+	CreateConcurrency    int      `yaml:"create_concurrency"`
+	MaxAttempts          int      `yaml:"max_attempts"`
+	RetryBackoff         Duration `yaml:"retry_backoff"`
+	RetryBackoffMax      Duration `yaml:"retry_backoff_max"`
+	DestroyRetryInterval Duration `yaml:"destroy_retry_interval"`
+	ShutdownTimeout      Duration `yaml:"shutdown_timeout"`
 }
 
 type Duration time.Duration
@@ -207,7 +235,41 @@ func (c *Config) applyDefaults() {
 	if c.Lifecycle.MaxLifetime.Duration() <= 0 {
 		c.Lifecycle.MaxLifetime = Duration(3 * time.Hour)
 	}
+	if c.Lifecycle.JobGCAfter.Duration() <= 0 {
+		c.Lifecycle.JobGCAfter = Duration(24 * time.Hour)
+	}
+	if c.Lifecycle.CreateConcurrency <= 0 {
+		c.Lifecycle.CreateConcurrency = 3
+	}
+	if c.Lifecycle.MaxAttempts <= 0 {
+		c.Lifecycle.MaxAttempts = 5
+	}
+	if c.Lifecycle.RetryBackoff.Duration() <= 0 {
+		c.Lifecycle.RetryBackoff = Duration(30 * time.Second)
+	}
+	if c.Lifecycle.RetryBackoffMax.Duration() <= 0 {
+		c.Lifecycle.RetryBackoffMax = Duration(10 * time.Minute)
+	}
+	if c.Lifecycle.DestroyRetryInterval.Duration() <= 0 {
+		c.Lifecycle.DestroyRetryInterval = Duration(time.Minute)
+	}
+	if c.Lifecycle.ShutdownTimeout.Duration() <= 0 {
+		c.Lifecycle.ShutdownTimeout = Duration(150 * time.Second)
+	}
+	if c.Manager.BootstrapTTL.Duration() <= 0 {
+		c.Manager.BootstrapTTL = Duration(10 * time.Minute)
+	}
+	if c.Store.Path == "" {
+		c.Store.Path = "runner_manager.db"
+	}
+	if c.Limits.Providers == nil {
+		c.Limits.Providers = map[string]int{}
+	}
+	if c.Limits.Labels == nil {
+		c.Limits.Labels = map[string]int{}
+	}
 	c.Gitea.URL = strings.TrimRight(c.Gitea.URL, "/")
+	c.Manager.PublicURL = strings.TrimRight(c.Manager.PublicURL, "/")
 	if c.LabelOverrides == nil {
 		c.LabelOverrides = map[string]LabelOverride{}
 	}
@@ -226,6 +288,37 @@ func (c *Config) RunpodEnabled() bool {
 func (c *Config) validate() error {
 	if strings.TrimSpace(c.APIKey) == "" {
 		return fmt.Errorf("api_key is required")
+	}
+	if err := validateManagerID(c.Manager.ID); err != nil {
+		return err
+	}
+	if err := validatePublicURL(c.Manager.PublicURL); err != nil {
+		return err
+	}
+	if strings.TrimSpace(c.Store.Path) == "" {
+		return fmt.Errorf("store.path is required")
+	}
+	if c.Lifecycle.CreateConcurrency < 1 {
+		return fmt.Errorf("lifecycle.create_concurrency must be >= 1")
+	}
+	if c.Lifecycle.MaxAttempts < 1 {
+		return fmt.Errorf("lifecycle.max_attempts must be >= 1")
+	}
+	if c.Limits.MaxInstances < 0 {
+		return fmt.Errorf("limits.max_instances must be >= 0")
+	}
+	for name, n := range c.Limits.Providers {
+		if err := validateProviderName(name, "limits.providers."+name); err != nil {
+			return err
+		}
+		if n < 0 {
+			return fmt.Errorf("limits.providers.%s must be >= 0", name)
+		}
+	}
+	for name, n := range c.Limits.Labels {
+		if n < 0 {
+			return fmt.Errorf("limits.labels.%s must be >= 0", name)
+		}
 	}
 	if strings.TrimSpace(c.Gitea.URL) == "" {
 		return fmt.Errorf("gitea.url is required")
@@ -339,6 +432,57 @@ func (c *Config) validateRunpod() error {
 		}
 	default:
 		return fmt.Errorf("runpod.compute must be gpu or cpu")
+	}
+	return nil
+}
+
+func (c *Config) Warnings() []string {
+	known := make(map[string]struct{}, len(c.Gitea.Labels)+len(c.LabelOverrides))
+	for _, l := range c.Gitea.Labels {
+		known[l] = struct{}{}
+		known[bareLabel(l)] = struct{}{}
+	}
+	for k := range c.LabelOverrides {
+		known[k] = struct{}{}
+	}
+	var out []string
+	for k := range c.Limits.Labels {
+		if _, ok := known[k]; !ok {
+			out = append(out, fmt.Sprintf("limits.labels.%s will never match: not in gitea.labels or label_overrides", k))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func validatePublicURL(raw string) error {
+	if strings.TrimSpace(raw) == "" {
+		return fmt.Errorf("manager.public_url is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("manager.public_url must be an http or https URL with a host")
+	}
+	return nil
+}
+
+func bareLabel(label string) string {
+	if i := strings.IndexByte(label, ':'); i >= 0 {
+		return label[:i]
+	}
+	return label
+}
+
+func validateManagerID(id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("manager.id is required")
+	}
+	for _, r := range id {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' {
+			continue
+		}
+		return fmt.Errorf("manager.id must match [a-zA-Z0-9-]")
 	}
 	return nil
 }

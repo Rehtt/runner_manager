@@ -54,22 +54,23 @@ func (c *Client) RegistrationToken(ctx context.Context) (string, error) {
 	return out.Token, nil
 }
 
-func (c *Client) HasRunner(ctx context.Context, name string) (bool, error) {
+func (c *Client) RunnerNames(ctx context.Context) (map[string]struct{}, error) {
 	path, err := c.runnersPath()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	names := map[string]struct{}{}
 	for page := 1; page <= 20; page++ {
 		q := url.Values{}
 		q.Set("page", fmt.Sprintf("%d", page))
 		q.Set("limit", "50")
 		var list runnerList
 		if err := c.do(ctx, http.MethodGet, path+"?"+q.Encode(), nil, &list); err != nil {
-			return false, fmt.Errorf("gitea list runners: %w", err)
+			return nil, fmt.Errorf("gitea list runners: %w", err)
 		}
 		for _, r := range list.Runners {
-			if r.Name == name {
-				return true, nil
+			if r.Name != "" {
+				names[r.Name] = struct{}{}
 			}
 		}
 		if len(list.Runners) == 0 || (list.TotalCount > 0 && page*50 >= list.TotalCount) {
@@ -79,7 +80,7 @@ func (c *Client) HasRunner(ctx context.Context, name string) (bool, error) {
 			break
 		}
 	}
-	return false, nil
+	return names, nil
 }
 
 type runnerList struct {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,15 +25,29 @@ const (
 )
 
 type Provider struct {
-	cfg  config.Runpod
-	http *http.Client
+	cfg       config.Runpod
+	managerID string
+	http      *http.Client
 }
 
-func New(cfg config.Runpod) *Provider {
+func New(cfg config.Runpod, managerID string) *Provider {
 	return &Provider{
-		cfg:  cfg,
-		http: &http.Client{Timeout: 45 * time.Second},
+		cfg:       cfg,
+		managerID: managerID,
+		http:      &http.Client{Timeout: 45 * time.Second},
 	}
+}
+
+func (p *Provider) prefix() string {
+	return namePrefix + p.managerID + "-"
+}
+
+func (p *Provider) podName(jobID int64) string {
+	kind := "manual"
+	if jobID != 0 {
+		kind = "job-" + strconv.FormatInt(jobID, 10)
+	}
+	return p.prefix() + kind + "-" + randomSuffix()
 }
 
 func (p *Provider) Create(ctx context.Context, req provider.CreateRequest) (*provider.Instance, error) {
@@ -43,7 +58,7 @@ func (p *Provider) Create(ctx context.Context, req provider.CreateRequest) (*pro
 }
 
 func (p *Provider) createOnDemand(ctx context.Context, req provider.CreateRequest) (*provider.Instance, error) {
-	name := namePrefix + randomSuffix()
+	name := p.podName(req.JobID)
 	body := map[string]any{
 		"name":  name,
 		"image": req.Image,
@@ -92,7 +107,7 @@ func (p *Provider) createSpot(ctx context.Context, req provider.CreateRequest) (
 	if p.cfg.SpotBidPerGPU <= 0 {
 		return nil, fmt.Errorf("runpod.spot_bid_per_gpu is required for spot (v2 has no interruptible field)")
 	}
-	name := namePrefix + randomSuffix()
+	name := p.podName(req.JobID)
 	input := map[string]any{
 		"bidPerGpu":         p.cfg.SpotBidPerGPU,
 		"cloudType":         p.cfg.Cloud,
@@ -171,7 +186,7 @@ func (p *Provider) ListManaged(ctx context.Context, _ string) ([]provider.Instan
 	}
 	var list []provider.Instance
 	for _, pod := range out.Pods {
-		if !strings.HasPrefix(pod.Name, namePrefix) {
+		if !strings.HasPrefix(pod.Name, p.prefix()) {
 			continue
 		}
 		if strings.EqualFold(pod.Status, "TERMINATED") {
@@ -183,6 +198,10 @@ func (p *Provider) ListManaged(ctx context.Context, _ string) ([]provider.Instan
 			Region:     pod.DataCenterID,
 			ChargeType: provider.ChargePostpaid,
 			CreatedAt:  time.Now(),
+		}
+		if jobID, ok := parseJobIDFromName(pod.Name, p.prefix()); ok {
+			item.JobID = jobID
+			item.HasJobID = true
 		}
 		if t, err := time.Parse(time.RFC3339, pod.CreatedAt); err == nil {
 			item.CreatedAt = t
@@ -244,6 +263,20 @@ func isNotFound(err error) bool {
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "not found") || strings.Contains(msg, "status 404")
+}
+
+func parseJobIDFromName(name, prefix string) (int64, bool) {
+	rest := strings.TrimPrefix(name, prefix)
+	if !strings.HasPrefix(rest, "job-") {
+		return 0, false
+	}
+	rest = strings.TrimPrefix(rest, "job-")
+	idStr, _, _ := strings.Cut(rest, "-")
+	n, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || n == 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 func randomSuffix() string {

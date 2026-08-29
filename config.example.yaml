@@ -1,6 +1,22 @@
 listen: ":8080"
 api_key: ""
 
+manager:
+  id: gitea-prod
+  public_url: "https://rm.example.com"
+  bootstrap_ttl: 10m
+
+store:
+  path: /data/runner_manager.db  # 本地可改成 ./runner_manager.db
+
+limits:
+  max_instances: 3               # 0 或不配 = 不限全局
+  providers:
+    tencent: 4
+    runpod: 2
+  labels:
+    android: 3
+
 defaults:
   provider: tencent   # tencent | runpod
   image: "img-xxx"
@@ -65,3 +81,10 @@ lifecycle:
   poll_interval: 20s
   register_timeout: 3m
   max_lifetime: 3h
+  job_gc_after: 24h
+  create_concurrency: 3
+  max_attempts: 5
+  retry_backoff: 30s          # 指数 ×2，上限 retry_backoff_max
+  retry_backoff_max: 10m
+  destroy_retry_interval: 1m
+  shutdown_timeout: 2m30s
