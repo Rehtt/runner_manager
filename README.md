@@ -5,7 +5,7 @@
 ## 能力
 
 - HTTP 管理接口，用 `X-API-Key` 鉴权
-- 监听 Gitea `workflow_job` webhook，`queued` 且 label 匹配时自动开实例
+- 监听 Gitea `workflow_job` webhook：`queued` 入队后按限额开实例；`completed` / `cancelled` 立即回收
 - 创建时指定云、镜像、地区、计费类型（`postpaid` / `spot`）
 - 腾讯云：CVM ImageId + VPC；RunPod：Docker 镜像 + 数据中心，GPU / CPU 可配
 - UserData 双模式：`prebaked`（镜像已有 runner）或 `cloud_init`（开机安装；RunPod 容器内不装 Docker）
@@ -14,7 +14,7 @@
 
 ## 工作流
 
-Gitea 任务排队（或你手动 `POST /v1/instances`）→ 本服务开实例 → 注册 ephemeral runner 并跑一个 job → 本服务销毁实例。
+Gitea 任务排队（或你手动 `POST /v1/instances`）→ 本服务开实例 → 实例回连领取 registration token 并注册 ephemeral runner → 跑完一个 job 后本服务销毁实例。
 
 ## 快速开始
 
@@ -39,8 +39,11 @@ go build -o runner_manager ./cmd/server
 ### Docker
 
 ```bash
+mkdir -p data
 docker compose up -d --build
 ```
+
+`data/` 需对容器用户（uid 65532）可写，用于 SQLite。compose 已设 `stop_grace_period: 3m`，以便关停时等在飞创建结束。
 
 ```bash
 docker pull ghcr.io/rehtt/runner_manager:latest
@@ -52,6 +55,10 @@ docker pull ghcr.io/rehtt/runner_manager:latest
 
 完整字段见 [`config.example.yaml`](config.example.yaml)。
 
+- `manager.id` / `manager.public_url`：必填；`public_url` 须是实例能访问的 http/https 地址
+- `store.path`：SQLite 文件；Docker 示例为 `/data/runner_manager.db`
+- `limits.max_instances`：全局上限；还可按 provider / label 分项。超限时 webhook 排队，手动创建返回 429
+- `lifecycle.max_attempts` / `retry_backoff`：创建失败指数退避，超限标 `abandoned`；手动创建失败不重试
 - `defaults.provider`：`tencent` 或 `runpod`；请求和 `label_overrides` 可覆盖
 - 腾讯云：`tencent.regions` 必须带 zone / vpc / subnet / 安全组
 - RunPod：`image` 是 Docker 镜像，`region` 是数据中心（如 `US-TX-3`）；`compute` 为 `gpu` 或 `cpu`
@@ -62,9 +69,11 @@ docker pull ghcr.io/rehtt/runner_manager:latest
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/healthz` | 无 | 探活 |
-| POST | `/v1/instances` | `X-API-Key` | 创建。body 可省略 |
+| POST | `/v1/instances` | `X-API-Key` | 创建。body 可省略；满限额 `429` |
+| GET | `/v1/jobs` | `X-API-Key` | 列出 job；`?state=` 过滤 |
 | DELETE | `/v1/instances/{id}` | `X-API-Key` | 腾讯云需 `?region=`；未跟踪的实例需 `?provider=` |
-| POST | `/v1/webhooks/gitea` | `X-Gitea-Signature` | 仅处理 `workflow_job` + `queued` |
+| POST | `/v1/webhooks/gitea` | `X-Gitea-Signature` | `queued` → `202`；`completed` / `cancelled` 立即销毁 |
+| POST | `/v1/bootstrap` | 一次性 token | 实例领取 Gitea registration token |
 
 ```json
 {"provider":"runpod","image":"runpod/pytorch:2.8.0-py3.11-cuda12.8.1-devel-ubuntu22.04","region":"US-TX-3","charge_type":"spot"}
@@ -76,9 +85,9 @@ docker pull ghcr.io/rehtt/runner_manager:latest
 
 指向 `https://<你的域名>/v1/webhooks/gitea`，事件勾选 `workflow_job`，secret 与 `gitea.webhook_secret` 相同。
 
-job labels 与配置 labels 的裸 label 有交集才开实例。`label_overrides` 可覆盖 `provider` / 镜像 / 地区 / 计费类型。
+job labels 与配置 labels 的裸 label 有交集才入队。`label_overrides` 可覆盖 `provider` / 镜像 / 地区 / 计费类型。
 
-Gitea URL 必须是实例也能访问的地址。
+`manager.public_url` 与 Gitea URL 都必须是实例能访问的地址。
 
 ## 发版
 
